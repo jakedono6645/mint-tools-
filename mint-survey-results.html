@@ -23,6 +23,11 @@
   button.btn { background:var(--navy); color:#fff; border:0; border-radius:8px; padding:9px 16px; font-weight:600; cursor:pointer; }
   button.btn.ghost { background:#fff; color:var(--navy); border:1.5px solid var(--line); }
   button.btn.small { padding:4px 9px; font-size:13px; }
+  a.btn { display:inline-block; text-decoration:none; background:var(--mint-dark,#4f9a7e); color:#fff; border-radius:8px; padding:9px 16px; font-weight:700; }
+  a.btn.small { padding:8px 16px; font-size:15px; }
+  .qrow { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 0; border-bottom:1px solid var(--line); }
+  .qrow:last-child { border-bottom:0; }
+  .qrow .who { flex:1; min-width:150px; }
   .err { color:var(--red); font-size:14px; min-height:1.2em; }
   .topbar { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:16px; }
   .tabs { display:flex; gap:6px; flex-wrap:wrap; }
@@ -120,6 +125,15 @@
     <!-- CLIENTS -->
     <section id="tab-clients" class="hidden">
       <div class="card">
+        <div class="row" style="align-items:center;">
+          <h2 style="margin:0;flex:1;" id="queue-title">Text queue</h2>
+          <div style="flex:0 0 auto;"><select id="queue-type"><option value="residential">Residential</option><option value="">Everyone</option><option value="commercial">Commercial</option></select></div>
+        </div>
+        <p class="muted" style="font-size:13px;margin:6px 0 10px;">Open this page on your phone. Tap <strong>Text</strong> and your Messages app opens with the client's number and the message already filled in. Press send, come back, then tap <strong>Mark sent</strong> and they drop off the list.</p>
+        <div id="text-queue"></div>
+      </div>
+
+      <div class="card">
         <h2>30-day check-ins due</h2>
         <div id="due-list"></div>
         <p class="muted" style="font-size:12px;margin:8px 0 0;">Shows clients with a start date whose check-in date was within the last 30 days or is coming up in the next 14. Weekly and every-2-weeks clients are checked at 30 days; monthly clients at 40 days, so they've had two cleanings first. Copy the text, send it, then click Mark sent.</p>
@@ -157,6 +171,7 @@
             <button class="btn ghost small" id="export-links">Export links CSV (for mail merge)</button>
           </div>
         </div>
+        <p class="muted" id="send-help" style="margin:10px 0 0;font-size:13px;"></p>
         <div class="tablewrap"><table id="client-table"></table></div>
       </div>
     </section>
@@ -457,6 +472,52 @@
   }
   function respondedSet() { return new Set(responses.map(r => r.client_id + '|' + r.round)); }
 
+  // A link that opens the phone's Messages app with the number and message already filled in.
+  function smsHref(phone, body) {
+    let d = String(phone || '').replace(/[^0-9]/g, '');
+    if (!d) return '';
+    if (d.length === 10) d = '1' + d;
+    return 'sms:+' + d + '?&body=' + encodeURIComponent(body);
+  }
+  async function editPhone(c) {
+    const v = window.prompt('Phone number for ' + c.name + ':', c.phone || '');
+    if (v === null) return;
+    const phone = v.trim() || null;
+    const { error } = await sb.from('survey_clients').update({ phone: phone }).eq('id', c.id);
+    if (error) return toast('Save failed');
+    c.phone = phone; renderClients(); toast('Phone saved');
+  }
+
+  function renderQueue() {
+    const done = respondedSet(), type = $('queue-type').value;
+    const list = clients
+      .filter(c => !c.sent_at && !done.has(c.id + '|' + CURRENT) && (!type || c.client_type === type))
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    $('queue-title').textContent = 'Text queue: ' + roundLabel(CURRENT) + ' (' + list.length + ' left to send)';
+    $('text-queue').innerHTML = list.length ? list.map(c => {
+      const href = smsHref(c.phone, textFor(c));
+      const who = esc(c.contact_name ? c.contact_name + ' · ' + c.name : c.name);
+      return '<div class="qrow" data-id="' + c.id + '"><div class="who"><strong>' + who + '</strong><div class="muted" style="font-size:12px;">' + esc(c.client_type) + (c.phone ? ' · ' + esc(c.phone) : ' · no phone yet') + '</div></div>' +
+        '<div style="white-space:nowrap;display:flex;gap:6px;align-items:center;">' +
+        (href ? '<a class="btn small" href="' + href + '">Text</a>' : '<button class="btn small" data-act="q-phone">Add phone</button>') +
+        '<button class="btn ghost small" data-act="q-sent">Mark sent</button>' +
+        (href ? '<button class="btn ghost small" data-act="q-phone" title="Change phone number">✎</button>' : '') +
+        '</div></div>';
+    }).join('') : '<p class="muted" style="margin:0;">Everyone in this group has been sent the survey or has already responded.</p>';
+  }
+  $('queue-type').addEventListener('change', renderQueue);
+  $('text-queue').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-act]'); if (!btn) return;
+    const c = clientById[btn.closest('.qrow').dataset.id]; if (!c) return;
+    if (btn.dataset.act === 'q-phone') editPhone(c);
+    if (btn.dataset.act === 'q-sent') {
+      const now = new Date().toISOString();
+      const { error } = await sb.from('survey_clients').update({ sent_at: now }).eq('id', c.id);
+      if (error) return toast('Save failed');
+      c.sent_at = now; renderClients(); renderOverview(); toast('Marked sent');
+    }
+  });
+
   function renderDue() {
     const done = respondedSet();
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -473,12 +534,14 @@
       const label = x.days < 0 ? 'overdue by ' + (-x.days) + ' day' + (x.days === -1 ? '' : 's') : x.days === 0 ? 'due today' : 'due in ' + x.days + ' day' + (x.days === 1 ? '' : 's') + ' (' + shortDay(x.due) + ')';
       return '<div class="due ' + (x.days < 0 ? 'late' : '') + '" data-id="' + x.c.id + '">' +
         '<div><strong>' + esc(x.c.name) + '</strong> <span class="muted">· started ' + esc(shortDay(parseDay(x.c.start_date))) + ' · ' + label + '</span></div>' +
-        '<div style="white-space:nowrap;"><button class="btn small" data-act="due-text">Copy text</button> <button class="btn ghost small" data-act="due-link">Copy link</button> <button class="btn ghost small" data-act="due-sent">Mark sent</button></div></div>';
+        '<div style="white-space:nowrap;">' + (x.c.phone ? '<a class="btn small" href="' + smsHref(x.c.phone, pulseTextFor(x.c)) + '">Text</a> ' : '') + '<button class="btn small" data-act="due-text">Copy text</button> <button class="btn ghost small" data-act="due-link">Copy link</button> <button class="btn ghost small" data-act="due-sent">Mark sent</button></div></div>';
     }).join('') : '<p class="muted" style="margin:0;">Nothing due. Give new clients a start date and they\'ll show up here 30 days later.</p>';
   }
 
   function renderClients() {
+    renderQueue();
     renderDue();
+    $('send-help').innerHTML = '<strong>' + esc(roundLabel(CURRENT)) + ' survey:</strong> use the "' + esc(roundLabel(CURRENT)) + '" link or text on each row. <strong>30-day check-in:</strong> give the client a start date, then use the "30-day text" button or the due list at the top. (The Survey picker for viewing results is on the Overview and All responses tabs.)';
     const done = respondedSet();
     $('client-table').innerHTML = '<tr><th>Client</th><th>Type / crew</th><th>Contact</th><th>Start date</th><th>Status</th><th>Link</th><th></th></tr>' +
       (clients.length ? clients.map(c => {
@@ -487,12 +550,12 @@
         if (done.has(c.id + '|' + PULSE)) pulseStatus = '<div style="margin-top:3px;"><span class="muted">30-day:</span> <span class="pill good">responded</span></div>';
         else if (c.pulse_sent_at) pulseStatus = '<div style="margin-top:3px;"><span class="muted">30-day:</span> <span class="pill mid">sent ' + dateStr(c.pulse_sent_at) + '</span></div>';
         return '<tr data-id="' + c.id + '"><td>' + esc(c.name) + '</td><td>' + esc(c.client_type) + (c.crew ? '<div class="muted">' + esc(c.crew) + '</div>' : '') + '</td>' +
-          '<td>' + esc(c.contact_name || '') + '<div class="muted">' + esc(c.email || '') + (c.email && c.phone ? ' · ' : '') + esc(c.phone || '') + '</div></td>' +
+          '<td>' + esc(c.contact_name || '') + '<div class="muted">' + esc(c.email || '') + (c.email && c.phone ? ' · ' : '') + esc(c.phone || '') + '</div><button class="btn ghost small" data-act="editphone" style="margin-top:4px;">' + (c.phone ? 'Edit phone' : 'Add phone') + '</button></td>' +
           '<td><input type="date" data-act="startdate" value="' + esc(c.start_date || '') + '" style="min-width:130px;">' +
           '<select data-act="checkin" style="margin-top:4px;font-size:12px;" title="How long after the start date to send the check-in">' + [30, 40, 60].map(n => '<option value="' + n + '"' + (checkinDays(c) === n ? ' selected' : '') + '>check-in at ' + n + ' days</option>').join('') + '</select></td>' +
           '<td>' + mainStatus + pulseStatus + '</td><td class="link-cell" title="' + esc(linkFor(c)) + '">' + esc(linkFor(c)) + '</td>' +
-          '<td style="white-space:nowrap;"><button class="btn ghost small" data-act="copylink">Copy link</button> <button class="btn ghost small" data-act="copytext">Copy text</button> ' +
-          (c.start_date ? '<button class="btn ghost small" data-act="copypulse">30-day text</button> ' : '') +
+          '<td style="white-space:nowrap;"><button class="btn ghost small" data-act="copylink">' + esc(roundLabel(CURRENT)) + ' link</button> <button class="btn ghost small" data-act="copytext">' + esc(roundLabel(CURRENT)) + ' text</button> ' +
+          (c.start_date ? '<button class="btn ghost small" data-act="copypulse">30-day text</button> ' : '<button class="btn ghost small" disabled title="Add a start date to use the 30-day check-in">30-day text</button> ') +
           '<button class="btn ghost small" data-act="sent">' + (c.sent_at ? 'Unmark sent' : 'Mark sent') + '</button> <button class="btn ghost small" data-act="del">✕</button></td></tr>';
       }).join('') : '<tr><td colspan="7" class="muted">No clients yet. Add one above or paste a list.</td></tr>');
   }
@@ -504,6 +567,7 @@
     const btn = e.target.closest('button[data-act]'); if (!btn) return;
     const id = btn.closest('tr').dataset.id; const c = clientById[id]; if (!c) return;
     const act = btn.dataset.act;
+    if (act === 'editphone') return editPhone(c);
     if (act === 'copylink') copy(linkFor(c), 'Link copied');
     if (act === 'copytext') copy(textFor(c), 'Text message copied');
     if (act === 'copypulse') copy(pulseTextFor(c), '30-day text copied');
