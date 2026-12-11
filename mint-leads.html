@@ -703,6 +703,40 @@ function renderClosing() {
     h('div', { class: 'filters', style: 'margin:14px 0 0' },
       h('label', { class: 'field-inline' }, 'Ad spend to date $', spend), h('span', { class: 'sub', style: 'margin:0', text: costLine })),
     h('div', { class: 'fine', text: 'Close rate = won ÷ all leads in the group. Small groups swing a lot, so wait for about ' + EARLY_N + ' leads before reacting to a difference.' })));
+  renderReasons(box);
+}
+
+// Why leads did not book: counts of each answer, plus the notes customers wrote.
+function renderReasons(box) {
+  var withReason = state.leads.filter(function (l) { return reasonOf(l) && l.status !== 'booked'; });
+  var lostNoReason = state.leads.filter(function (l) { return l.status === 'lost' && !reasonOf(l); }).length;
+  box.appendChild(h('h2', null, "Why leads didn't book", h('small', { text: 'from the one-tap question in your quote emails, and leads you marked lost' })));
+  if (!withReason.length) {
+    box.appendChild(h('div', { class: 'card' }, h('div', { class: 'empty', text: 'No answers yet. They show up here as customers tap a reason in your emails.' })));
+    return;
+  }
+  var total = withReason.length;
+  var tb = h('tbody');
+  Object.keys(REASON_LABEL).map(function (k) {
+    return { k: k, n: withReason.filter(function (l) { return l.lost_reason === k; }).length };
+  }).sort(function (a, b) { return b.n - a.n; }).forEach(function (r) {
+    var pct = Math.round((r.n / total) * 100);
+    tb.appendChild(h('tr', null,
+      h('td', { class: 'nm', text: REASON_LONG[r.k] }),
+      h('td', { class: 'num', text: String(r.n) }),
+      h('td', { class: 'num' }, h('b', { text: pct + '%' })),
+      h('td', { style: 'width:35%' }, h('div', { style: 'height:10px;border-radius:5px;background:var(--wash)' },
+        h('div', { style: 'height:10px;border-radius:5px;background:var(--mint, #3DBFA0);width:' + pct + '%' })))));
+  });
+  var notes = withReason.filter(function (l) { return l.lost_note; })
+    .sort(function (a, b) { return String(b.lost_reason_at || '') < String(a.lost_reason_at || '') ? -1 : 1; })
+    .slice(0, 10)
+    .map(function (l) { return h('div', { style: 'margin:6px 0' }, h('strong', { text: (l.name || 'A customer') + ' (' + REASON_LABEL[l.lost_reason] + '): ' }), '“' + l.lost_note + '”'); });
+  box.appendChild(h('div', { class: 'card' },
+    h('div', { class: 'tbl-wrap' }, h('table', null,
+      h('thead', null, h('tr', null, h('th', { text: 'Reason' }), h('th', { class: 'num', text: 'Leads' }), h('th', { class: 'num', text: 'Share' }), h('th', { text: '' }))), tb)),
+    notes.length ? h('div', { style: 'margin-top:14px' }, h('div', { class: 'label', text: 'What they wrote' }), notes) : null,
+    h('div', { class: 'fine', text: total + ' answer' + (total === 1 ? '' : 's') + ' so far.' + (lostNoReason ? ' ' + lostNoReason + ' lost lead' + (lostNoReason === 1 ? ' has' : 's have') + ' no reason recorded.' : '') + (total < EARLY_N ? ' Wait for about ' + EARLY_N + ' before reading much into the split.' : '') })));
 }
 
 // ── render: lead list ───────────────────────────────────────
@@ -732,9 +766,17 @@ function daysUntil(iso) { return Math.round((dateOnly(iso) - startOfDay(new Date
 // Open leads, most urgent first: approved with a deadline (soonest first), then approved with no timeframe, then the rest by date.
 function urgencyRank(l) { return needsScheduling(l) ? 0 : noTimeframe(l) ? 1 : 2; }
 
+// Why a lead did not book. Set automatically when a customer taps an answer in a quote or follow-up
+// email (keep these keys in step with REASONS in the calculator's api/_lib/templates.mjs), or by you
+// when you mark a lead lost.
+var REASON_LABEL = { price: 'Price', timing: 'Timing', other: 'Went elsewhere', looking: 'Just looking', else: 'Something else' };
+var REASON_LONG = { price: 'The price is more than they want to spend', timing: "Now isn't the right time", other: 'Went with another company', looking: 'Just getting an idea of cost', else: 'Something else' };
+function reasonOf(l) { return l.lost_reason && REASON_LABEL[l.lost_reason] ? l.lost_reason : null; }
+
 function statusChip(l) {
   if (l.status === 'booked') return h('span', { class: 'chip good' }, h('i', { text: '✓', 'aria-hidden': 'true' }), 'Won');
-  if (l.status === 'lost') return h('span', { class: 'chip mute' }, h('i', { text: '✕', 'aria-hidden': 'true' }), 'Lost');
+  if (l.status === 'lost') return h('span', { class: 'chip mute' }, h('i', { text: '✕', 'aria-hidden': 'true' }), 'Lost' + (reasonOf(l) ? ' · ' + REASON_LABEL[l.lost_reason] : ''));
+  if (reasonOf(l) === 'timing') return h('span', { class: 'chip mute' }, h('i', { text: '○', 'aria-hidden': 'true' }), 'Open · said not the right time');
   if (needsScheduling(l)) return h('span', { class: 'chip warn' }, h('i', { text: '!', 'aria-hidden': 'true' }), (isRecurringLead(l) ? 'Approved · start by ' : 'Approved · schedule by ') + fmtNeedsBy(l.needs_by));
   if (noTimeframe(l)) return h('span', { class: 'chip warn' }, h('i', { text: '!', 'aria-hidden': 'true' }), 'Approved · no timeframe yet');
   if (l.status === 'approved') return h('span', { class: 'chip mint' }, h('i', { text: '●', 'aria-hidden': 'true' }), 'Approved');
@@ -837,6 +879,9 @@ function renderList() {
           l.timeframe && TIMEFRAME_LABEL[l.timeframe] ? ' (chose ' + TIMEFRAME_LABEL[l.timeframe] + ')' : '',
           deadlineBeforeOpening(l) ? h('span', { class: 'chip warn', style: 'margin-left:8px' }, h('i', { text: '!', 'aria-hidden': 'true' }), 'Before your first opening: on the cancellation list') : null));
         if (l.schedule_notes) d.push(h('div', { text: 'Their note: ' + l.schedule_notes }));
+        if (reasonOf(l)) d.push(h('div', null, h('strong', { text: "Why they didn't book: " + REASON_LONG[l.lost_reason] }),
+          l.lost_reason_at ? ' (' + fmtShort(new Date(l.lost_reason_at)) + ')' : ''));
+        if (l.lost_note) d.push(h('div', { text: 'Their reason note: ' + l.lost_note }));
         if (l.business_name) d.push(h('div', { text: 'Business: ' + l.business_name }));
         if (l.stage) d.push(h('div', { text: 'Stage: ' + l.stage }));
         if (l.notes) d.push(h('div', { text: 'Notes: ' + l.notes }));
@@ -939,11 +984,30 @@ async function saveLeadForm(l, row) {
     }
   }, l ? 'Lead updated.' : 'Lead added.');
 }
-async function markLost(l) {
-  await act(async function () {
-    var r = await sb.from('leads').update({ status: 'lost', lost_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', l.id);
-    if (r.error) throw r.error;
-  });
+// Mark lost by hand, with an optional reason so it counts in "Why leads didn't book".
+function markLost(l) {
+  var dlg = $('dlg'); dlg.replaceChildren();
+  var reason = h('select', { id: 'l-reason' }, h('option', { value: '' }, 'Not sure / skip'));
+  Object.keys(REASON_LONG).forEach(function (k) { reason.appendChild(h('option', { value: k, selected: k === l.lost_reason }, REASON_LONG[k])); });
+  var note = h('textarea', { id: 'l-note', placeholder: 'Optional, e.g. "went with the incumbent at $650/mo"' });
+  note.value = l.lost_note || '';
+  dlg.appendChild(h('h3', { text: 'Mark as lost: ' + (l.name || l.business_name || 'lead') }));
+  dlg.appendChild(h('div', { class: 'row' }, h('label', { for: 'l-reason', text: "Why didn't they book?" }), reason));
+  dlg.appendChild(h('div', { class: 'row' }, h('label', { for: 'l-note', text: 'Note' }), note));
+  dlg.appendChild(h('div', { class: 'foot' },
+    h('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: function () { dlg.close(); } }),
+    h('button', { class: 'btn primary', type: 'button', text: 'Mark as lost', onclick: async function () {
+      dlg.close();
+      var now = new Date().toISOString();
+      var row = { status: 'lost', lost_at: now, updated_at: now };
+      if (reason.value) { row.lost_reason = reason.value; row.lost_reason_at = l.lost_reason === reason.value && l.lost_reason_at ? l.lost_reason_at : now; }
+      if (note.value.trim()) row.lost_note = note.value.trim();
+      await act(async function () {
+        var r = await sb.from('leads').update(row).eq('id', l.id);
+        if (r.error) throw r.error;
+      });
+    } })));
+  if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
 }
 async function reopen(l) {
   await act(async function () {
