@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>MINT Candidates</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{--navy:#1F2A44;--mint:#7FB89A;--mint-soft:#E8F3EC;--ink:#1d2433;--muted:#5d6678;--line:#dfe4ea;--bg:#f6f8f7;--red:#b3261e;--red-soft:#fbeceb;--amber:#8a5a00;--amber-soft:#fff4dc}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg);line-height:1.45}
+  header{background:var(--navy);color:#fff;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  header h1{font-size:19px;margin:0}
+  header button{background:transparent;color:#d5dbe6;border:1px solid #4a5878;border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer}
+  main{max-width:1000px;margin:0 auto;padding:18px 16px 60px}
+  .login{max-width:360px;margin:60px auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px}
+  .login h2{margin:0 0 14px;color:var(--navy)}
+  input,select,textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fff}
+  .login input{margin-bottom:10px}
+  .btn{background:var(--navy);color:#fff;border:0;border-radius:9px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer}
+  .btn.mint{background:var(--mint);color:var(--navy)}
+  .btn.ghost{background:#fff;color:var(--navy);border:1px solid var(--line)}
+  .msg{color:var(--red);font-size:14px;margin-top:8px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:14px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer}
+  .stat.on{outline:2px solid var(--mint)}
+  .stat b{display:block;font-size:24px;color:var(--navy)}
+  .stat span{font-size:13px;color:var(--muted)}
+  .tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  .tools input{flex:1;min-width:180px}
+  .tools select{width:auto}
+  .cand{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden}
+  .top{display:flex;gap:12px;align-items:center;padding:14px 16px;cursor:pointer;flex-wrap:wrap}
+  .name{font-weight:700;font-size:16px}
+  .meta{color:var(--muted);font-size:13px}
+  .grow{flex:1;min-width:180px}
+  .pill{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap}
+  .ok{background:var(--mint-soft);color:#2d6b4a}
+  .no{background:var(--red-soft);color:var(--red)}
+  .st{background:#eef1f6;color:var(--navy)}
+  .st.Interview{background:var(--amber-soft);color:var(--amber)}
+  .st.Hired{background:var(--mint);color:var(--navy)}
+  .st.Not{background:#f0f0f0;color:#777}
+  .stars{color:#e0a100;letter-spacing:1px;font-size:15px}
+  .body{display:none;border-top:1px solid var(--line);padding:16px}
+  .cand.open .body{display:block}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 24px}
+  @media(max-width:640px){.grid{grid-template-columns:1fr}}
+  .f label{display:block;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+  .f div{white-space:pre-wrap}
+  .full{grid-column:1/-1}
+  .yes{color:#2d6b4a;font-weight:600}.nope{color:var(--red);font-weight:700}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+  .actions a{text-decoration:none}
+  .edit{display:grid;grid-template-columns:200px 1fr;gap:12px;background:var(--bg);border-radius:10px;padding:12px;margin-top:12px}
+  @media(max-width:640px){.edit{grid-template-columns:1fr}}
+  .rate button{background:none;border:0;font-size:22px;cursor:pointer;color:#ccc;padding:0 2px}
+  .rate button.on{color:#e0a100}
+  .saved{font-size:13px;color:#2d6b4a;margin-left:8px}
+  .empty{text-align:center;color:var(--muted);padding:40px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🧽 MINT Candidates</h1>
+  <div id="hdrBtns" style="display:none;gap:8px;display:none">
+    <button onclick="exportCsv()">Export CSV</button>
+    <button onclick="signOut()">Sign out</button>
+  </div>
+</header>
+
+<div id="loginView" class="login" style="display:none">
+  <h2>Sign in</h2>
+  <input type="email" id="lemail" placeholder="Email" value="clean@mintcleanpros.com">
+  <input type="password" id="lpass" placeholder="Password">
+  <button class="btn" style="width:100%" onclick="signIn()">Sign in</button>
+  <div class="msg" id="lmsg"></div>
+</div>
+
+<main id="appView" style="display:none">
+  <div class="stats" id="stats"></div>
+  <div class="tools">
+    <input type="text" id="search" placeholder="Search name, phone, town..." oninput="render()">
+    <select id="basicsFilter" onchange="render()">
+      <option value="all">Everyone</option>
+      <option value="yes">Meets the basics</option>
+      <option value="no">Missing a must-have</option>
+    </select>
+    <select id="sort" onchange="render()">
+      <option value="new">Newest first</option>
+      <option value="old">Oldest first</option>
+      <option value="rating">Highest rated</option>
+    </select>
+  </div>
+  <div id="list"></div>
+</main>
+
+<script>
+/* ===== SETTINGS: same values as apply.html ===== */
+const SUPABASE_URL      = "https://auqgahjioeuzcmllywld.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_EjyjPctzQ1O3OgT1rZL-Xw_Ly88pIGy";
+/* =============================================== */
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const STATUSES = ["New","Reviewing","Interview","Hired","Keep on file","Not a fit"];
+let people = [];
+let statusFilter = "Active";
+
+(async function init(){
+  const { data } = await db.auth.getSession();
+  data.session ? showApp() : showLogin();
+})();
+
+function showLogin(){
+  document.getElementById("loginView").style.display = "block";
+  document.getElementById("appView").style.display = "none";
+  document.getElementById("hdrBtns").style.display = "none";
+}
+async function showApp(){
+  document.getElementById("loginView").style.display = "none";
+  document.getElementById("appView").style.display = "block";
+  document.getElementById("hdrBtns").style.display = "flex";
+  await load();
+}
+async function signIn(){
+  const msg = document.getElementById("lmsg"); msg.textContent = "";
+  const { error } = await db.auth.signInWithPassword({
+    email: document.getElementById("lemail").value.trim(),
+    password: document.getElementById("lpass").value
+  });
+  if (error) { msg.textContent = error.message; return; }
+  showApp();
+}
+async function signOut(){ await db.auth.signOut(); showLogin(); }
+
+async function load(){
+  const { data, error } = await db.from("applicants").select("*").order("created_at", { ascending:false });
+  if (error) { document.getElementById("list").innerHTML = `<div class="empty">Couldn't load applicants: ${esc(error.message)}</div>`; return; }
+  people = data || [];
+  render();
+}
+
+function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtDate(d){ return new Date(d).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}); }
+function ago(d){
+  const days = Math.floor((Date.now() - new Date(d)) / 86400000);
+  return days === 0 ? "today" : days === 1 ? "yesterday" : days + " days ago";
+}
+function yn(v){ return v === true ? '<span class="yes">Yes</span>' : v === false ? '<span class="nope">No</span>' : "—"; }
+function stars(n){ return n ? "★".repeat(n) + "☆".repeat(5-n) : ""; }
+
+function renderStats(){
+  const active = people.filter(p => !["Hired","Not a fit"].includes(p.status)).length;
+  const tiles = [["Active", active]].concat(STATUSES.map(s => [s, people.filter(p => p.status === s).length])).concat([["All", people.length]]);
+  document.getElementById("stats").innerHTML = tiles.map(([label,n]) =>
+    `<div class="stat ${statusFilter===label?"on":""}" onclick="statusFilter='${label}';render()"><b>${n}</b><span>${label}</span></div>`
+  ).join("");
+}
+
+function render(){
+  renderStats();
+  const q = document.getElementById("search").value.toLowerCase();
+  const bf = document.getElementById("basicsFilter").value;
+  const sort = document.getElementById("sort").value;
+
+  let list = people.filter(p => {
+    if (statusFilter === "Active" && ["Hired","Not a fit"].includes(p.status)) return false;
+    if (!["Active","All"].includes(statusFilter) && p.status !== statusFilter) return false;
+    if (bf === "yes" && !p.meets_basics) return false;
+    if (bf === "no" && p.meets_basics) return false;
+    if (q && !`${p.full_name} ${p.phone} ${p.email} ${p.city}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if (sort === "old") list = [...list].reverse();
+  if (sort === "rating") list = [...list].sort((a,b) => (b.rating||0) - (a.rating||0));
+
+  const el = document.getElementById("list");
+  if (!list.length) { el.innerHTML = `<div class="empty">No candidates here yet.</div>`; return; }
+
+  el.innerHTML = list.map(p => {
+    const phoneDigits = (p.phone||"").replace(/\D/g,"");
+    return `
+    <div class="cand" id="c-${p.id}">
+      <div class="top" onclick="toggle('${p.id}')">
+        <div class="grow">
+          <div class="name">${esc(p.full_name)} <span class="stars">${stars(p.rating)}</span></div>
+          <div class="meta">${esc(p.city || "Town not given")} · ${esc(p.experience_level || "Experience not given")} · applied ${ago(p.created_at)}</div>
+        </div>
+        <span class="pill ${p.meets_basics ? "ok" : "no"}">${p.meets_basics ? "Meets basics" : "Missing must-have"}</span>
+        <span class="pill st ${esc((p.status||"").split(" ")[0])}">${esc(p.status)}</span>
+      </div>
+      <div class="body">
+        <div class="actions">
+          <a class="btn mint" href="tel:${phoneDigits}">📞 Call</a>
+          <a class="btn ghost" href="sms:${phoneDigits}">💬 Text</a>
+          ${p.email ? `<a class="btn ghost" href="mailto:${esc(p.email)}">✉️ Email</a>` : ""}
+        </div>
+        <div class="grid">
+          <div class="f"><label>Phone</label><div>${esc(p.phone)}</div></div>
+          <div class="f"><label>Email</label><div>${esc(p.email || "—")}</div></div>
+          <div class="f"><label>18+</label><div>${yn(p.age_18)}</div></div>
+          <div class="f"><label>Own car, drives self</label><div>${yn(p.transportation)}</div></div>
+          <div class="f"><label>OK with background check</label><div>${yn(p.background_ok)}</div></div>
+          <div class="f"><label>On feet / lift 25 lbs</label><div>${yn(p.physical_ok)}</div></div>
+          <div class="f"><label>Days available</label><div>${esc((p.availability_days||[]).join(", ") || "—")}</div></div>
+          <div class="f"><label>Shifts</label><div>${esc((p.availability_times||[]).join(", ") || "—")}</div></div>
+          <div class="f"><label>Hours wanted</label><div>${esc(p.hours_wanted || "—")}</div></div>
+          <div class="f"><label>Can start</label><div>${esc(p.start_date || "—")}</div></div>
+          <div class="f"><label>Cleaning done</label><div>${esc((p.experience_types||[]).join(", ") || "—")}</div></div>
+          <div class="f full"><label>Work history</label><div>${esc(p.experience_detail || "—")}</div></div>
+          <div class="f full"><label>Why MINT</label><div>${esc(p.why_mint || "—")}</div></div>
+          <div class="f full"><label>A time they served others</label><div>${esc(p.serve_answer || "—")}</div></div>
+          <div class="f full"><label>Went above and beyond</label><div>${esc(p.pride_answer || "—")}</div></div>
+          <div class="f"><label>Heard about us</label><div>${esc(p.heard_from || "—")}</div></div>
+          <div class="f full"><label>References</label><div>${refsHtml(p)}</div></div>
+          <div class="f"><label>Applied</label><div>${fmtDate(p.created_at)}</div></div>
+        </div>
+        <div class="edit">
+          <div>
+            <label class="meta">Status</label>
+            <select id="s-${p.id}">${STATUSES.map(s => `<option ${s===p.status?"selected":""}>${s}</option>`).join("")}</select>
+            <label class="meta" style="display:block;margin-top:10px">Your rating</label>
+            <div class="rate" id="r-${p.id}" data-val="${p.rating||0}">
+              ${[1,2,3,4,5].map(n => `<button type="button" class="${n<=(p.rating||0)?"on":""}" onclick="setRate('${p.id}',${n})">★</button>`).join("")}
+            </div>
+          </div>
+          <div>
+            <label class="meta">Notes (interview notes, call log, etc.)</label>
+            <textarea id="n-${p.id}" rows="4">${esc(p.notes || "")}</textarea>
+            <div style="margin-top:8px;display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+              <button class="btn" onclick="save('${p.id}')">Save</button>
+              <span class="saved" id="sv-${p.id}"></span>
+              <button class="btn ghost" style="margin-left:auto" onclick="del('${p.id}')">Delete</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function refsHtml(p){
+  const refs = Array.isArray(p.refs) ? p.refs : [];
+  if (!refs.length) return esc(p.reference || "—");
+  return refs.map(r => {
+    const d = (r.phone||"").replace(/\D/g,"");
+    return `<b>${esc(r.name || "No name")}</b> · ${d ? `<a href="tel:${d}">${esc(r.phone)}</a>` : "no phone"}${r.relationship ? ` · ${esc(r.relationship)}` : ""}`;
+  }).join("<br>");
+}
+function refsText(p){
+  const refs = Array.isArray(p.refs) ? p.refs : [];
+  if (!refs.length) return p.reference || "";
+  return refs.map(r => [r.name, r.phone, r.relationship].filter(Boolean).join(" / ")).join(" | ");
+}
+
+function toggle(id){ document.getElementById("c-"+id).classList.toggle("open"); }
+
+function setRate(id, n){
+  const box = document.getElementById("r-"+id);
+  const cur = Number(box.dataset.val);
+  const v = cur === n ? 0 : n;           // tap the same star again to clear
+  box.dataset.val = v;
+  [...box.children].forEach((b,i) => b.classList.toggle("on", i < v));
+}
+
+async function save(id){
+  const status = document.getElementById("s-"+id).value;
+  const rating = Number(document.getElementById("r-"+id).dataset.val) || null;
+  const notes  = document.getElementById("n-"+id).value.trim() || null;
+  const { error } = await db.from("applicants").update({ status, rating, notes }).eq("id", id);
+  const sv = document.getElementById("sv-"+id);
+  if (error) { sv.style.color = "var(--red)"; sv.textContent = "Couldn't save: " + error.message; return; }
+  const p = people.find(x => x.id === id);
+  Object.assign(p, { status, rating, notes });
+  render();
+  const card = document.getElementById("c-"+id);
+  if (card) { card.classList.add("open"); document.getElementById("sv-"+id).textContent = "Saved ✓"; }
+}
+
+async function del(id){
+  const p = people.find(x => x.id === id);
+  if (!window.confirm(`Delete ${p.full_name}'s application for good?`)) return;
+  const { error } = await db.from("applicants").delete().eq("id", id);
+  if (error) { alert("Couldn't delete: " + error.message); return; }
+  people = people.filter(x => x.id !== id);
+  render();
+}
+
+function exportCsv(){
+  const cols = ["created_at","full_name","phone","email","city","status","rating","meets_basics","age_18","transportation","background_ok","physical_ok","availability_days","availability_times","hours_wanted","start_date","experience_level","experience_types","experience_detail","why_mint","serve_answer","pride_answer","heard_from","refs","notes"];
+  const cell = v => `"${String(Array.isArray(v) ? v.join(", ") : (v ?? "")).replace(/"/g,'""')}"`;
+  const csv = [cols.join(",")].concat(people.map(p => cols.map(c => cell(c === "refs" ? refsText(p) : p[c])).join(","))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type:"text/csv" }));
+  a.download = `mint-candidates-${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+}
+
+document.getElementById("lpass").addEventListener("keydown", e => { if (e.key === "Enter") signIn(); });
+</script>
+</body>
+</html>
