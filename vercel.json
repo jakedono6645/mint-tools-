@@ -1,9 +1,10 @@
 {
-  "rewrites": [
+  "redirects": [
     {
       "source": "/",
       "has": [{ "type": "host", "value": "join.mintcleanpros.com" }],
-      "destination": "/apply.html"
+      "destination": "/apply.html",
+      "permanent": false
     }
   ]
 }
