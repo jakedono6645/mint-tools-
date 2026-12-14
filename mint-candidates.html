@@ -59,6 +59,11 @@
   .rate button.on{color:#e0a100}
   .saved{font-size:13px;color:#2d6b4a;margin-left:8px}
   .empty{text-align:center;color:var(--muted);padding:40px}
+  .share{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:14px}
+  .share label{display:block;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}
+  .share .rowx{display:flex;gap:8px}
+  .share input{flex:1;min-width:0;background:var(--bg)}
+  .share .btn{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -80,6 +85,14 @@
 </div>
 
 <main id="appView" style="display:none">
+  <div class="share">
+    <label for="applyLink">Application link (share this in posts, texts and on the website)</label>
+    <div class="rowx">
+      <input type="text" id="applyLink" readonly onclick="this.select()">
+      <button class="btn mint" id="copyBtn" onclick="copyLink()">Copy link</button>
+      <a class="btn ghost" id="openLink" target="_blank" style="text-decoration:none">Open</a>
+    </div>
+  </div>
   <div class="stats" id="stats"></div>
   <div class="tools">
     <input type="text" id="search" placeholder="Search name, phone, town..." oninput="render()">
@@ -107,6 +120,23 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const STATUSES = ["New","Reviewing","Interview","Hired","Keep on file","Not a fit"];
 let people = [];
 let statusFilter = "Active";
+
+// link to the public application page, which lives next to this page
+const APPLY_URL = new URL("apply.html", window.location.href).href;
+document.getElementById("applyLink").value = APPLY_URL;
+document.getElementById("openLink").href = APPLY_URL;
+
+async function copyLink(){
+  const btn = document.getElementById("copyBtn");
+  try {
+    await navigator.clipboard.writeText(APPLY_URL);
+  } catch (_) {
+    const inp = document.getElementById("applyLink");
+    inp.select(); document.execCommand("copy");
+  }
+  btn.textContent = "Copied ✓";
+  setTimeout(() => btn.textContent = "Copy link", 1800);
+}
 
 (async function init(){
   const { data } = await db.auth.getSession();
