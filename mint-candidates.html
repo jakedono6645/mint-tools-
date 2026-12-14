@@ -121,8 +121,8 @@ const STATUSES = ["New","Reviewing","Interview","Hired","Keep on file","Not a fi
 let people = [];
 let statusFilter = "Active";
 
-// link to the public application page, which lives next to this page
-const APPLY_URL = new URL("apply.html", window.location.href).href;
+// public application page (join.mintcleanpros.com shows apply.html)
+const APPLY_URL = "https://join.mintcleanpros.com";
 document.getElementById("applyLink").value = APPLY_URL;
 document.getElementById("openLink").href = APPLY_URL;
 
