@@ -164,6 +164,7 @@
           <div><label class="f">Crew</label><input type="text" id="c-crew" list="crew-list" placeholder="e.g. Team A"></div>
           <div><label class="f">Start date (new clients)</label><input type="date" id="c-start"></div>
           <div><label class="f">Check-in after</label><select id="c-checkin"><option value="30">30 days (weekly / biweekly)</option><option value="40">40 days (monthly)</option><option value="60">60 days</option></select></div>
+          <div style="flex:0 0 auto;align-self:end;padding-bottom:9px;"><label style="display:flex;gap:6px;align-items:center;white-space:nowrap;"><input type="checkbox" id="c-oneoff" style="width:auto;"> One-off clean (single job)</label></div>
           <div style="flex:0 0 auto;"><button class="btn" id="c-add">Add</button></div>
         </div>
         <datalist id="crew-list"></datalist>
@@ -172,7 +173,7 @@
 
       <div class="card">
         <h2>Bulk import</h2>
-        <p class="muted" style="margin-top:0;">Paste rows copied from a spreadsheet or CSV. First row must be headers: <code>name, contact_name, email, phone, type, crew, start_date, frequency</code> (only <code>name</code> is required; <code>type</code> is commercial or residential; <code>start_date</code> is optional, like 2026-11-03 or 11/3/2026; <code>frequency</code> is optional, and "monthly" sets a 40-day check-in).</p>
+        <p class="muted" style="margin-top:0;">Paste rows copied from a spreadsheet or CSV. First row must be headers: <code>name, contact_name, email, phone, type, crew, start_date, frequency</code> (only <code>name</code> is required; <code>type</code> is commercial or residential; <code>start_date</code> is optional, like 2026-11-03 or 11/3/2026; <code>frequency</code> is optional, and "monthly" sets a 40-day check-in; add a <code>one_off</code> column with yes for single-job clients).</p>
         <textarea id="import-text" rows="5" placeholder="name,contact_name,email,phone,type,crew,start_date&#10;AMB Wealth,Abbey,abbey@example.com,2295551234,commercial,Team A,"></textarea>
         <p style="margin-bottom:0;"><button class="btn" id="import-btn">Import</button> <span class="err" id="import-err"></span></p>
       </div>
@@ -618,7 +619,7 @@
           return '<tr data-id="' + c.id + '"><td>' + esc(c.name) + ' <span class="pill" style="background:#eef1f4;color:var(--muted)">one-off</span></td><td>' + esc(c.client_type) + (c.crew ? '<div class="muted">' + esc(c.crew) + '</div>' : '') + '</td>' +
             '<td>' + esc(c.contact_name || '') + '<div class="muted">' + esc(c.email || '') + (c.email && c.phone ? ' · ' : '') + esc(c.phone || '') + '</div><button class="btn ghost small" data-act="editphone" style="margin-top:4px;">' + (c.phone ? 'Edit phone' : 'Add phone') + '</button></td>' +
             '<td class="muted">one-time job</td><td>' + st + '</td><td class="link-cell" title="' + esc(oneoffLinkFor(c)) + '">' + esc(oneoffLinkFor(c)) + '</td>' +
-            '<td style="white-space:nowrap;"><button class="btn ghost small" data-act="oo-copylink">One-off link</button> <button class="btn ghost small" data-act="oo-copytext">One-off text</button> <button class="btn ghost small" data-act="oo-togglesent">' + (c.oneoff_sent_at ? 'Unmark sent' : 'Mark sent') + '</button> <button class="btn ghost small" data-act="del">✕</button></td></tr>';
+            '<td style="white-space:nowrap;"><button class="btn ghost small" data-act="oo-copylink">One-off link</button> <button class="btn ghost small" data-act="oo-copytext">One-off text</button> <button class="btn ghost small" data-act="oo-togglesent">' + (c.oneoff_sent_at ? 'Unmark sent' : 'Mark sent') + '</button> <button class="btn ghost small" data-act="set-regular" title="Move this client to the regular year-end and 30-day lists">Make regular</button> <button class="btn ghost small" data-act="del">✕</button></td></tr>';
         }
         const mainStatus = done.has(c.id + '|' + CURRENT) ? '<span class="pill good">responded</span>' : (c.sent_at ? '<span class="pill mid">sent ' + dateStr(c.sent_at) + '</span>' : '<span class="pill" style="background:#eef1f4;color:var(--muted)">not sent</span>');
         let pulseStatus = '';
@@ -631,7 +632,7 @@
           '<td>' + mainStatus + pulseStatus + '</td><td class="link-cell" title="' + esc(linkFor(c)) + '">' + esc(linkFor(c)) + '</td>' +
           '<td style="white-space:nowrap;"><button class="btn ghost small" data-act="copylink">' + esc(roundLabel(CURRENT)) + ' link</button> <button class="btn ghost small" data-act="copytext">' + esc(roundLabel(CURRENT)) + ' text</button> ' +
           (c.start_date ? '<button class="btn ghost small" data-act="copypulse">30-day text</button> ' : '<button class="btn ghost small" disabled title="Add a start date to use the 30-day check-in">30-day text</button> ') +
-          '<button class="btn ghost small" data-act="sent">' + (c.sent_at ? 'Unmark sent' : 'Mark sent') + '</button> <button class="btn ghost small" data-act="del">✕</button></td></tr>';
+          '<button class="btn ghost small" data-act="sent">' + (c.sent_at ? 'Unmark sent' : 'Mark sent') + '</button> <button class="btn ghost small" data-act="set-oneoff" title="This was a single job: move to the One-off jobs list">Make one-off</button> <button class="btn ghost small" data-act="del">✕</button></td></tr>';
       }).join('') : '<tr><td colspan="7" class="muted">No clients yet. Add one above or paste a list.</td></tr>');
   }
   async function copy(text, msg) {
@@ -646,6 +647,12 @@
     if (act === 'copylink') copy(linkFor(c), 'Link copied');
     if (act === 'copytext') copy(textFor(c), 'Text message copied');
     if (act === 'copypulse') copy(pulseTextFor(c), '30-day text copied');
+    if (act === 'set-oneoff' || act === 'set-regular') {
+      const v = act === 'set-oneoff';
+      const { error } = await sb.from('survey_clients').update({ one_off: v }).eq('id', id);
+      if (error) return toast('Save failed. Did you run the one-off SQL?');
+      c.one_off = v; renderClients(); renderOverview(); return toast(v ? 'Moved to One-off jobs' : 'Moved to regular clients');
+    }
     if (act === 'oo-copylink') copy(oneoffLinkFor(c), 'Link copied');
     if (act === 'oo-copytext') copy(oneoffTextFor(c), 'Text message copied');
     if (act === 'oo-togglesent') {
@@ -695,10 +702,11 @@
     const name = $('c-name').value.trim();
     if (!name) { err.textContent = 'Name is required.'; return; }
     const row = { token: newToken(), name: name, contact_name: $('c-contact').value.trim() || null, email: $('c-email').value.trim() || null, phone: $('c-phone').value.trim() || null, client_type: $('c-type').value, crew: $('c-crew').value.trim() || null, start_date: $('c-start').value || null, checkin_days: parseInt($('c-checkin').value, 10) || 30 };
+    if ($('c-oneoff').checked) row.one_off = true;
     const { error } = await sb.from('survey_clients').insert(row);
-    if (error) { err.textContent = error.message; return; }
+    if (error) { err.textContent = /one_off/.test(error.message) ? 'Run the one-off SQL in Supabase first.' : error.message; return; }
     ['c-name', 'c-contact', 'c-email', 'c-phone', 'c-start'].forEach(id => { $(id).value = ''; });
-    $('c-checkin').value = '30';
+    $('c-checkin').value = '30'; $('c-oneoff').checked = false;
     toast('Client added'); await loadAll();
   });
 
@@ -708,12 +716,12 @@
     if (rows.length < 2) { err.textContent = 'Need a header row plus at least one client.'; return; }
     const head = rows[0].map(h => h.trim().toLowerCase().replace(/[\s-]+/g, '_'));
     const idx = (...names) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
-    const iName = idx('name', 'client', 'business', 'company'), iContact = idx('contact_name', 'contact'), iEmail = idx('email'), iPhone = idx('phone', 'mobile'), iType = idx('type', 'client_type'), iCrew = idx('crew', 'team'), iStart = idx('start_date', 'start', 'since'), iFreq = idx('checkin_days', 'frequency', 'schedule');
+    const iName = idx('name', 'client', 'business', 'company'), iContact = idx('contact_name', 'contact'), iEmail = idx('email'), iPhone = idx('phone', 'mobile'), iType = idx('type', 'client_type'), iCrew = idx('crew', 'team'), iStart = idx('start_date', 'start', 'since'), iFreq = idx('checkin_days', 'frequency', 'schedule'), iOne = idx('one_off', 'oneoff', 'one-off');
     if (iName < 0) { err.textContent = 'Could not find a "name" column.'; return; }
     const get = (r, i) => (i >= 0 && r[i] != null ? r[i].trim() : '');
     const out = rows.slice(1).filter(r => get(r, iName)).map(r => ({
       token: newToken(), name: get(r, iName), contact_name: get(r, iContact) || null, email: get(r, iEmail) || null, phone: get(r, iPhone) || null,
-      client_type: /^res/i.test(get(r, iType)) ? 'residential' : 'commercial', crew: get(r, iCrew) || null, start_date: normalizeDate(get(r, iStart)), checkin_days: checkinFromText(get(r, iFreq))
+      client_type: /^res/i.test(get(r, iType)) ? 'residential' : 'commercial', crew: get(r, iCrew) || null, start_date: normalizeDate(get(r, iStart)), checkin_days: checkinFromText(get(r, iFreq)), one_off: /^(y|yes|true|1|x)/i.test(get(r, iOne))
     }));
     if (!out.length) { err.textContent = 'No valid rows found.'; return; }
     const { error } = await sb.from('survey_clients').insert(out);
