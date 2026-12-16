@@ -102,6 +102,10 @@
       <p>If you'd like to share your experience publicly, a Google review means the world to a small local business like ours.</p>
       <p><a class="btn mint" id="google-link" href="#" target="_blank" rel="noopener">Leave a Google review</a></p>
     </div>
+    <div id="quote-block" class="hidden">
+      <p>If you'd like your home to stay this fresh, we'd be glad to set up regular cleanings.</p>
+      <p><a class="btn" id="quote-link" href="#" target="_blank" rel="noopener">Get a regular cleaning quote</a></p>
+    </div>
     <p class="hint">- Jake &amp; the MINT team</p>
   </div>
 </main>
@@ -120,10 +124,13 @@
   // Which survey this link is for. Links without &r= belong to the current main survey round.
   const round = ((params.get('r') || cfg.CURRENT_ROUND || 'year-end-2026').trim() || 'year-end-2026').toLowerCase();
   const isPulse = round === PULSE_ROUND;
+  const ONEOFF_ROUND = (cfg.ONEOFF_ROUND || 'one-off').toLowerCase();
+  const isOneOff = round === ONEOFF_ROUND;
   const $ = (id) => document.getElementById(id);
 
   let sb = null;
   let clientName = '';
+  let clientType = '';
 
   /* ---------- wording: full survey vs 30-day check-in ---------- */
   if (isPulse) {
@@ -135,6 +142,15 @@
     $('fs-recommend').classList.add('hidden');
     $('improve').placeholder = "Big or small, we want to hear it.";
     $('praise').placeholder = "Feel free to name anyone who has gone above and beyond.";
+  } else if (isOneOff) {
+    document.title = 'MINT Cleaning Pros | How did we do?';
+    $('lead').textContent = "Thank you for choosing MINT for your cleaning. We'd love to hear how it went. It takes about a minute. If anything isn't right, tell us within 48 hours and we will come back as soon as possible.";
+    $('lg-overall').textContent = "1. How did your cleaning turn out?";
+    $('lg-recommend').textContent = "2. How likely are you to recommend MINT to a friend or colleague?";
+    $('lg-improve').textContent = "3. Is there anything we missed or could do better?";
+    $('lg-praise').textContent = "4. Did anyone on our team stand out?";
+    $('improve').placeholder = "Big or small, we want to hear it.";
+    $('praise').placeholder = "Feel free to name anyone who went above and beyond.";
   } else {
     $('lead').textContent = "It's been a great year, and we'd love your honest take on how we're doing so we can keep getting better. It takes about a minute.";
     $('lg-overall').textContent = "1. Overall, how happy are you with MINT?";
@@ -173,6 +189,7 @@
     if (preview) {
       $('preview-note').classList.remove('hidden');
       clientName = 'Sample Client';
+      clientType = 'residential';
       $('greeting').textContent = 'Hi Pat,';
       show('form');
       return;
@@ -184,6 +201,7 @@
       if (error || !data || !data.length) { show('invalid'); return; }
       const c = data[0];
       clientName = c.name || '';
+      clientType = (c.client_type || '').toLowerCase();
       const who = firstName(c.contact_name) || c.name || '';
       $('greeting').textContent = who ? 'Hi ' + who + ',' : 'Hi there,';
       if (c.already_responded) $('again-note').classList.remove('hidden');
@@ -206,7 +224,7 @@
           template_params: {
             to_email: cfg.ALERT_EMAIL || '',
             client: clientName,
-            round: isPulse ? '30-day check-in' : round,
+            round: isPulse ? '30-day check-in' : (isOneOff ? 'one-off job' : round),
             overall: overall,
             recommend: recommend == null ? 'n/a' : recommend,
             improve: improve || '(none)',
@@ -221,6 +239,11 @@
     if (cfg.GOOGLE_REVIEW_URL) {
       $('google-link').href = cfg.GOOGLE_REVIEW_URL;
       $('google-block').classList.remove('hidden');
+    }
+    // one-time residential clients get an easy way to turn a good clean into a recurring one
+    if (isOneOff && clientType === 'residential' && cfg.QUOTE_URL) {
+      $('quote-link').href = cfg.QUOTE_URL;
+      $('quote-block').classList.remove('hidden');
     }
     show('thanks');
     window.scrollTo(0, 0);
