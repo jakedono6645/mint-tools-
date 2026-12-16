@@ -21,6 +21,12 @@ window.MINT_SURVEY = {
   // The 30-day new-client check-in. Leave as is.
   PULSE_ROUND: "new-client",
 
+  // The survey for one-time jobs (deep cleans, move-outs, first cleans). Leave as is.
+  ONEOFF_ROUND: "one-off",
+
+  // Residential one-off clients see a "want regular cleaning?" button on the thank-you screen.
+  QUOTE_URL: "https://quote.mintcleanpros.com",
+
   // Scores at or below this are flagged "needs a follow-up call".
   LOW_SCORE_THRESHOLD: 6,
 
