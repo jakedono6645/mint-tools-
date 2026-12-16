@@ -30,11 +30,14 @@ window.MINT_SURVEY = {
   // Scores at or below this are flagged "needs a follow-up call".
   LOW_SCORE_THRESHOLD: 6,
 
-  // OPTIONAL: email yourself the moment someone submits a low score (EmailJS, same account as your lead emails).
-  // Template variables used: {{client}}, {{overall}}, {{recommend}}, {{improve}}, {{praise}}, {{to_email}}
+  // Email yourself when someone submits a survey (EmailJS, same account as your lead emails).
+  // Set EMAIL_EVERY_RESPONSE to true to get an email for every response, or false for low scores only.
+  // The EmailJS template needs "To Email" set to {{to_email}} and these variables:
+  //   {{subject}}, {{client}}, {{round}}, {{overall}}, {{recommend}}, {{improve}}, {{praise}}, {{low}}
   // Leave EMAILJS_TEMPLATE_ID blank to turn this off.
-  EMAILJS_SERVICE_ID: "",
+  EMAIL_EVERY_RESPONSE: true,
+  EMAILJS_SERVICE_ID: "service_l19rftg",
   EMAILJS_TEMPLATE_ID: "",
-  EMAILJS_PUBLIC_KEY: "",
+  EMAILJS_PUBLIC_KEY: "SyIUlMbLViLl21uCj",
   ALERT_EMAIL: ""
 };
