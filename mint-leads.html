@@ -1081,7 +1081,7 @@ async function markWon(l, v) {
   await act(async function () {
     var rec = v.plan !== 'one_time', now = new Date();
     var client = {
-      lead_id: l.id, name: l.name || l.email || 'Unnamed', email: l.email || null, phone: l.phone || null,
+      lead_id: l.id, name: (l.type === 'commercial' && l.business_name) || l.name || l.email || 'Unnamed', email: l.email || null, phone: l.phone || null,
       segment: l.type === 'commercial' ? 'commercial' : 'residential',
       client_type: rec ? 'recurring' : 'one_time', frequency: v.plan, per_visit_price: v.price,
       monthly_value: rec ? v.monthly : null, one_time_value: rec ? null : v.price,
@@ -1357,6 +1357,8 @@ function boot() {
   $('refresh').addEventListener('click', function () { load(); });
   $('add-lead').addEventListener('click', function () { openLeadForm(null); });
 }
+// The dashboard tells this page when you switch back to it, so client changes made elsewhere show up.
+window.addEventListener('message', function (e) { if (e.origin === window.location.origin && e.data === 'mint-show' && started && !$('dlg').open) load(); });
 window.__mintTest = { state: state, renderAll: renderAll, setClient: function (c) { sb = c; }, groupStats: groupStats, monthlyFrom: monthlyFrom, isFb: isFb, load: load };
 boot();
 })();
