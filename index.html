@@ -113,7 +113,7 @@ function back(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()
 function sum(list, f) { return list.reduce(function (a, x) { return a + f(x); }, 0); }
 
 // ── The numbers ─────────────────────────────────────────────
-// MRR        active recurring clients in the Leads client list (won leads are added there automatically)
+// MRR        active recurring clients in the shared client list (won leads are added automatically)
 // Growth     (MRR now − MRR at the start of the period) ÷ MRR at the start
 // Churn      MRR of clients who ended during the period ÷ MRR at the start
 // Close rate won ÷ all leads, all time (same as the Leads page)
@@ -181,13 +181,13 @@ function kpi(to, label, value, sub, tag, cls) {
 }
 function cards() {
   var out = [], c = D.clients && clientMath(D.clients, range), per = 'last ' + range + ' days', since;
-  if (!c) { ['Monthly recurring revenue', 'MRR growth', 'Churn'].forEach(function (n) { out.push(kpi('leads', n, '—', D.clients ? 'No recurring clients in the Leads client list yet' : 'Could not load clients')); }); }
+  if (!c) { ['Monthly recurring revenue', 'MRR growth', 'Churn'].forEach(function (n) { out.push(kpi('clients', n, '—', D.clients ? 'No recurring clients yet' : 'Could not load clients')); }); }
   else {
     since = c.partial ? 'since tracking began ' + md(c.start) : per;
-    out.push(kpi('leads', 'Monthly recurring revenue', usd(c.mrr), plural(c.active, 'active recurring client') + ' · ' + usd(c.mrr * 12) + ' a year'));
+    out.push(kpi('clients', 'Monthly recurring revenue', usd(c.mrr), plural(c.active, 'active recurring client') + ' · ' + usd(c.mrr * 12) + ' a year'));
     var diff = c.mrr - c.m0;
-    out.push(c.ready ? kpi('leads', 'MRR growth', (c.growth > 0 ? '+' : '') + pct(c.growth), since, (diff > 0 ? '▲ +' : diff < 0 ? '▼ ' : '') + usd(diff) + ' a month', diff > 0 ? 'good' : diff < 0 ? 'crit' : 'plain') : kpi('leads', 'MRR growth', '—', 'Needs at least a week of client history'));
-    out.push(c.ready ? kpi('leads', 'Churn', pct(c.churn), since, c.lost ? '▼ ' + plural(c.lost, 'client') + ' lost, ' + usd(c.lostMrr) + ' a month' : '✓ No clients lost', c.lost ? 'crit' : 'good') : kpi('leads', 'Churn', '—', 'Needs at least a week of client history'));
+    out.push(c.ready ? kpi('clients', 'MRR growth', (c.growth > 0 ? '+' : '') + pct(c.growth), since, (diff > 0 ? '▲ +' : diff < 0 ? '▼ ' : '') + usd(diff) + ' a month', diff > 0 ? 'good' : diff < 0 ? 'crit' : 'plain') : kpi('clients', 'MRR growth', '—', 'Needs at least a week of client history'));
+    out.push(c.ready ? kpi('clients', 'Churn', pct(c.churn), since, c.lost ? '▼ ' + plural(c.lost, 'client') + ' lost, ' + usd(c.lostMrr) + ' a month' : '✓ No clients lost', c.lost ? 'crit' : 'good') : kpi('clients', 'Churn', '—', 'Needs at least a week of client history'));
   }
   var L = laborMath(D.labor.weeks), goal = MintLabor.target() / 100;
   if (!L) out.push(kpi('labor', 'Labor cost', '—', MintLabor.needsFirstOpen() ? 'Open Labor % once to bring in your history' : 'Add a pay week to see this'));
@@ -251,11 +251,10 @@ function notes() {
   var out = [];
   if (D.errors.length) out.push(h('div', { class: 'note' }, h('b', { text: 'Some data did not load: ' }), D.errors.join(', ') + '. Try Refresh.'));
   if (!D.labor.ok) out.push(h('div', { class: 'note' }, h('b', { text: 'Labor % is coming from this browser only. ' }), 'Run labor-weeks.sql in Supabase so it shows on every device.'));
-  // The older Client Database lives only in this browser. Say so when the two lists disagree.
+  // This computer still has clients in the old browser-only list that have not been reviewed yet.
   try {
-    var old = JSON.parse(localStorage.getItem('mint_clients_v3') || '[]').filter(function (c) { return c.status === 'Active' && c.type !== 'One-Time'; });
-    var o = sum(old, function (c) { return c.billingType === 'per' ? num(c.ratePerClean) * num(c.cleansPerMonth) : num(c.flatRate); }), c = D.clients && clientMath(D.clients, range), m = c ? c.mrr : 0;
-    if (D.clients && old.length && Math.abs(o - m) >= 25) out.push(h('div', { class: 'note' }, h('b', { text: 'Your two client lists do not match. ' }), 'The Leads client list says ' + usd(m) + ' a month. Client Database says ' + usd(o) + '. This page uses the Leads list, so add or fix clients there.'));
+    if (D.clients && JSON.parse(localStorage.getItem('mint_clients_v3') || '[]').length && !localStorage.getItem('mint_clients_merged'))
+      out.push(h('div', { class: 'note' }, h('b', { text: 'Finish combining your client lists. ' }), 'MRR, growth and churn may be off until you do. ', h('a', { href: '#clients', text: 'Open Client database', style: 'color:inherit' })));
   } catch (e) {}
   return out;
 }
@@ -283,6 +282,7 @@ function tool(id) { var f = null; MENU.forEach(function (g) { g[1].forEach(funct
 function go() {
   var t = tool(location.hash.slice(1)) || ['home', 'Home'], id = t[0];
   document.querySelectorAll('nav a').forEach(function (a) { if (a.hash === '#' + id) { a.setAttribute('aria-current', 'page'); if (a.scrollIntoView) a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } else a.removeAttribute('aria-current'); });
+  if (frames[id]) frames[id].contentWindow.postMessage('mint-show', location.origin);   // refresh a tool you come back to
   if (t[2] && !frames[id]) { frames[id] = h('iframe', { src: t[2], title: t[1], allow: 'clipboard-write' }); $('stage').append(frames[id]); }
   Object.keys(frames).forEach(function (k) { frames[k].hidden = k !== id; });
   $('home').hidden = id !== 'home'; $('tip').hidden = true;
