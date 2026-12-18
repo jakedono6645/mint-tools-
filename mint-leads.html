@@ -1323,6 +1323,14 @@ function show(which) {
 }
 function route(session) {
   if (session) {
+    // A login link asked for on the dashboard home page lands here; send them back there.
+    try {
+      var asked = Number(localStorage.getItem('mint_login_home'));
+      if (asked && window.top === window.self) {
+        localStorage.removeItem('mint_login_home');
+        if (Date.now() - asked < 3600000) { window.location.replace('index.html'); return; }
+      }
+    } catch (e) {}
     show('app');
     if (!started) {
       started = true; load();

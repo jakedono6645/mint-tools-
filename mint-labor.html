@@ -180,6 +180,7 @@
   <h1>MINT Labor % Tracker</h1>
   <div class="subtitle">Weekly revenue vs. payroll, by pay week (Thursday to Wednesday)</div>
 
+  <div id="sync" class="subtitle" role="status" style="margin-bottom:12px"></div>
   <div id="notice"></div>
 
   <div class="card">
@@ -251,6 +252,9 @@
     <div id="emptyState" class="empty" style="display:none;">No weeks entered yet. Add your first week above.</div>
   </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="mint-survey-config.js"></script>
+<script src="mint-labor-sync.js"></script>
 <script>
 // ───────── Storage ─────────
 // v2 stores each week as a real date (the Thursday the pay week starts). Your old v1 entries are copied over
@@ -317,7 +321,29 @@ function loadData() {
     return data;
   } catch (e) { return []; }
 }
-function saveData(data) { localStorage.setItem(KEY_V2, JSON.stringify(data)); }
+function saveData(data) {
+  MintLabor.noteChanges(loadData(), data);
+  localStorage.setItem(KEY_V2, JSON.stringify(data));
+  syncNow();
+}
+
+// ───────── Database copy ─────────
+// Uses the same login as the rest of MINT Tools. Signed out, the tracker still works in this browser.
+let sb = null;
+async function syncNow() {
+  const say = t => { $('sync').textContent = t; };
+  try {
+    if (!sb) sb = supabase.createClient(window.MINT_SURVEY.SUPABASE_URL, window.MINT_SURVEY.SUPABASE_ANON_KEY);
+    const { data } = await sb.auth.getSession();
+    if (!data.session) { say('Saved in this browser only. Sign in on the dashboard home page to save it everywhere.'); return; }
+    const r = await MintLabor.sync(sb);
+    say(r.ok ? 'Saved to your database.' : 'Saved in this browser only. The database could not be reached: ' + r.error);
+    if (r.ok) {
+      const t = localStorage.getItem(TARGET_KEY); if (t) $('targetPct').value = t;
+      if (editingId === null) { if (!$('revenue').value && !$('payroll').value) suggestNextWeek(); render(); }
+    }
+  } catch (e) { say('Saved in this browser only.'); }
+}
 
 // ───────── Helpers ─────────
 function fmtMoney(n) { return '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -510,11 +536,12 @@ function setStat(valueId, subId, pct, target, subText) {
 
 // ───────── Start ─────────
 try { const t = localStorage.getItem(TARGET_KEY); if (t) $('targetPct').value = t; } catch (e) {}
-$('targetPct').addEventListener('change', () => { try { localStorage.setItem(TARGET_KEY, $('targetPct').value); } catch (e) {} render(); });
+$('targetPct').addEventListener('change', () => { try { localStorage.setItem(TARGET_KEY, $('targetPct').value); if (sb) MintLabor.saveTarget(sb, $('targetPct').value).then(() => {}); } catch (e) {} render(); });
 $('weekDate').addEventListener('input', updatePreview);
 $('addBtn').addEventListener('click', addWeek);
 suggestNextWeek();
 render();
+syncNow();
 </script>
 
 </body>
