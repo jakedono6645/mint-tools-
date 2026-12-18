@@ -215,6 +215,7 @@
 
     <section id="sec-leads"></section>
     <section id="sec-closing"></section>
+    <section id="sec-referrals"></section>
     <section id="sec-list"></section>
     <section id="sec-clients"></section>
   </main>
@@ -239,6 +240,7 @@ var PACE_DEFAULT = 2;       // leads per day you consider "good"
 var STALE_DAYS = 7;         // open leads older than this get a follow-up flag
 var EARLY_N = 20;           // below this many leads, percentages are flagged "early"
 var REFRESH_MS = 60000;
+var REFERRAL_CREDIT = { residential: 50, commercial: 150 };   // credit for the client who referred someone
 
 // ── tiny helpers ────────────────────────────────────────────
 function $(id) { return document.getElementById(id); }
@@ -667,7 +669,7 @@ function renderClosing() {
     ['Other sources', all.filter(function (l) { return !isFb(l.source); })]
   ];
   var cold = all.filter(function (l) { return /cold|outbound/i.test(l.source || ''); });
-  var refs = all.filter(function (l) { return /referral/i.test(l.source || ''); });
+  var refs = all.filter(function (l) { return l.referred_by || /referral/i.test(l.source || ''); });
   if (cold.length) rows.push(['Cold outreach', cold]);
   if (refs.length) rows.push(['Referrals', refs]);
   rows.push(['Residential', all.filter(function (l) { return l.type !== 'commercial'; })]);
@@ -826,7 +828,7 @@ function renderList() {
       if (state.tab === 'won' && l.status !== 'booked') return false;
       if (state.tab === 'lost' && l.status !== 'lost') return false;
       if (!q) return true;
-      return [l.name, l.email, l.phone, l.source].join(' ').toLowerCase().indexOf(q) !== -1;
+      return [l.name, l.email, l.phone, l.source, l.referred_by].join(' ').toLowerCase().indexOf(q) !== -1;
     });
     if (!list.length) { holder.appendChild(h('div', { class: 'empty', text: 'No leads here yet.' })); return; }
     if (state.tab === 'open') {
@@ -868,7 +870,7 @@ function renderList() {
           open && l.follow_up_on ? nextStepChip(l.follow_up_on) : null,
           stale ? h('div', null, h('span', { class: 'chip warn' }, h('i', { text: '!', 'aria-hidden': 'true' }), 'Follow up: ' + ageDays(l.created_at) + ' days open')) : null),
         h('td', { text: l.type === 'commercial' ? 'Commercial' : 'Residential' }),
-        h('td', { text: l.source || 'unknown' }),
+        h('td', null, l.source || 'unknown', l.referred_by ? h('div', { class: 'muted', text: 'referred by ' + l.referred_by }) : null),
         planCell, h('td', null, statusChip(l)), h('td', null, actions)));
       if (isExp) {
         var d = [];
@@ -929,6 +931,7 @@ function openLeadForm(l) {
   var known = SOURCES.some(function (o) { return o[0] === curSource; });
   if (!known) source.appendChild(h('option', { value: curSource, selected: true }, curSource));
   SOURCES.forEach(function (o) { source.appendChild(h('option', { value: o[0], selected: o[0] === curSource }, o[1])); });
+  var refBy = h('input', { id: 'f-ref', type: 'text', maxlength: '80', placeholder: 'Client who sent them, if anyone', value: editing ? (l.referred_by || '') : '' });
   var stage = h('select', { id: 'f-stage' });
   var curStage = editing ? (l.stage || '') : STAGES[0];
   if (!editing || l.stage) { /* manual deals always have a stage */ } else stage.appendChild(h('option', { value: '', selected: true }, 'No stage'));
@@ -945,6 +948,7 @@ function openLeadForm(l) {
   dlg.appendChild(h('div', { class: 'two' }, h('div', { class: 'row' }, h('label', { for: 'f-name', text: 'Contact' }), name), h('div', { class: 'row' }, h('label', { for: 'f-biz', text: 'Business' }), biz)));
   dlg.appendChild(h('div', { class: 'two' }, h('div', { class: 'row' }, h('label', { for: 'f-email', text: 'Email' }), email), h('div', { class: 'row' }, h('label', { for: 'f-phone', text: 'Phone' }), phone)));
   dlg.appendChild(h('div', { class: 'two' }, h('div', { class: 'row' }, h('label', { for: 'f-stage', text: 'Stage' }), stage), h('div', { class: 'row' }, h('label', { for: 'f-due', text: 'Next step date' }), due)));
+  dlg.appendChild(h('div', { class: 'row' }, h('label', { for: 'f-ref', text: 'Referred by, optional' }), refBy));
   dlg.appendChild(h('div', { class: 'row' }, h('label', { for: 'f-est', text: 'Estimated monthly value ($), optional' }), est));
   dlg.appendChild(h('div', { class: 'row' }, h('label', { for: 'f-notes', text: 'Notes' }), notes));
   dlg.appendChild(err);
@@ -966,6 +970,9 @@ function openLeadForm(l) {
         email: e || null, phone: p || null, email_key: emailKey, phone_key: normPhone(p),
         stage: stage.value || null, est_monthly: ev, follow_up_on: due.value || null, notes: notes.value.trim() || null
       };
+      // Only sent when it matters, so this form still works before the referral columns are added.
+      var ref = refBy.value.trim() || null;
+      if (ref !== (editing ? (l.referred_by || null) : null)) row.referred_by = ref;
       dlg.close();
       saveLeadForm(editing ? l : null, row);
     } })));
@@ -1086,6 +1093,51 @@ async function markWon(l, v) {
       frequency: rec ? v.plan : (l.frequency || 'deep'), price: v.price }).eq('id', l.id);
     if (r.error) throw r.error;
   }, 'Marked as won and added to clients.');
+}
+
+// ── render: referral credits ────────────────────────────────
+// Won recurring leads that came from a client. The referrer's credit is due once the new client has
+// paid for their SECOND clean. Jobber holds the payments, so the date here is only a "start checking" date.
+function referralCheckDate(l) {
+  var gap = { weekly: 7, biweekly: 14, monthly: 30 }[l.frequency] || 30;
+  return addDays(startOfDay(new Date(l.booked_at || l.updated_at || l.created_at)), gap);
+}
+function referralAmount(l) { return l.type === 'commercial' ? REFERRAL_CREDIT.commercial : REFERRAL_CREDIT.residential; }
+function renderReferrals() {
+  var box = $('sec-referrals'); box.replaceChildren();
+  var all = state.leads.filter(function (l) { return l.referred_by; });
+  if (!all.length) return;
+  var won = all.filter(function (l) { return l.status === 'booked' && REC_PLANS.indexOf(l.frequency) !== -1; })
+    .sort(function (a, b) { return (a.referral_credited_at ? 1 : 0) - (b.referral_credited_at ? 1 : 0) || referralCheckDate(a) - referralCheckDate(b); });
+  var pending = won.filter(function (l) { return !l.referral_credited_at; });
+  var total = pending.reduce(function (a, l) { return a + referralAmount(l); }, 0);
+  box.appendChild(h('h2', null, 'Referral credits', h('small', { text: all.length + (all.length === 1 ? ' referred lead · ' : ' referred leads · ') + won.length + ' won · ' + money(total) + ' still to credit' })));
+  if (!won.length) {
+    box.appendChild(h('div', { class: 'card' }, h('div', { class: 'empty', text: 'No credits yet. One appears here when you mark a referred recurring lead as won.' })));
+    return;
+  }
+  var today = startOfDay(new Date()), tb = h('tbody');
+  won.forEach(function (l) {
+    var due = referralCheckDate(l), chip;
+    if (l.referral_credited_at) chip = h('span', { class: 'chip mint' }, h('i', { text: '●', 'aria-hidden': 'true' }), 'Credited ' + fmtShort(new Date(l.referral_credited_at)));
+    else if (due <= today) chip = h('span', { class: 'chip warn' }, h('i', { text: '!', 'aria-hidden': 'true' }), 'Check Jobber: 2nd clean paid?');
+    else chip = h('span', { class: 'chip mute', text: 'Too early, check after ' + fmtShort(due) });
+    tb.appendChild(h('tr', l.referral_credited_at ? { style: 'opacity:0.6' } : null,
+      h('td', { class: 'nm', text: l.referred_by }), h('td', null, l.name || l.business_name || '(no name)', h('div', { class: 'muted', text: planLabel(l.frequency) })),
+      h('td', { class: 'num', text: money(referralAmount(l)) }), h('td', null, chip),
+      h('td', null, h('div', { class: 'actions' }, l.referral_credited_at
+        ? h('button', { class: 'btn sm', type: 'button', text: 'Undo', onclick: function () { setCredited(l, false); } })
+        : h('button', { class: 'btn sm primary', type: 'button', text: 'Mark credited', onclick: function () { setCredited(l, true); } })))));
+  });
+  box.appendChild(h('div', { class: 'card' }, h('div', { class: 'tbl-wrap' }, h('table', null, h('thead', null, h('tr', null,
+    h('th', { text: 'Give credit to' }), h('th', { text: 'For sending' }), h('th', { class: 'num', text: 'Credit' }), h('th', { text: 'Status' }), h('th', { text: '' }))), tb)),
+    h('div', { class: 'fine', text: 'Once the new client has paid for their second clean, take the credit off the referring client\u2019s next Jobber invoice, then tap Mark credited.' })));
+}
+async function setCredited(l, yes) {
+  await act(async function () {
+    var r = await sb.from('leads').update({ referral_credited_at: yes ? new Date().toISOString() : null }).eq('id', l.id);
+    if (r.error) throw r.error;
+  }, yes ? 'Credit for ' + l.referred_by + ' marked as given.' : 'Credit reopened.');
 }
 
 // ── render: clients ─────────────────────────────────────────
@@ -1261,7 +1313,7 @@ async function deleteClient(c) {
 
 // ── render all ──────────────────────────────────────────────
 function renderAll() {
-  renderNow(); renderFilters(); renderLeads(); renderClosing(); renderList(); renderClients();
+  renderNow(); renderFilters(); renderLeads(); renderClosing(); renderReferrals(); renderList(); renderClients();
   $('stamp').textContent = state.loadedAt ? 'Updated ' + state.loadedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
 }
 
